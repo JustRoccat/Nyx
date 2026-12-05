@@ -76,6 +76,8 @@ pub enum Msg {
     KeyboardLayouts,
     /// Print information about the focused output.
     FocusedOutput,
+    /// Get the cursor position.
+    GetCursorPos,
     /// Print information about the focused window.
     FocusedWindow,
     /// Pick a window with the mouse and print information about it.

@@ -34,6 +34,7 @@ pub fn handle_msg(mut msg: Msg, json: bool, print_request: bool) -> anyhow::Resu
         Msg::Outputs => Request::Outputs,
         Msg::FocusedWindow => Request::FocusedWindow,
         Msg::FocusedOutput => Request::FocusedOutput,
+        Msg::GetCursorPos => Request::GetCursorPos,
         Msg::PickWindow => Request::PickWindow,
         Msg::PickColor => Request::PickColor,
         Msg::Action { action } => Request::Action(action.clone()),
@@ -294,6 +295,19 @@ pub fn handle_msg(mut msg: Msg, json: bool, print_request: bool) -> anyhow::Resu
                 print_output(output)?;
             } else {
                 println!("No output is focused.");
+            }
+        }
+        Msg::GetCursorPos => {
+            let Response::CursorPosition(position) = response else {
+                bail!("unexpected response: expected CursorPosition, got {response:?}");
+            };
+
+            if json {
+                let position =
+                    serde_json::to_string(&position).context("error formatting response")?;
+                println!("{position}");
+            } else {
+                println!("Cursor position: {}, {}", position.x, position.y);
             }
         }
         Msg::PickWindow => {

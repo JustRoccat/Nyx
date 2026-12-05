@@ -17,8 +17,8 @@ use futures_util::{select_biased, AsyncBufReadExt, AsyncWrite, AsyncWriteExt, Fu
 use nyx_config::OutputName;
 use nyx_ipc::state::{EventStreamState, EventStreamStatePart as _};
 use nyx_ipc::{
-    Action, Event, KeyboardLayouts, OutputConfigChanged, Overview, Reply, Request, Response,
-    Timestamp, WindowLayout, Workspace,
+    Action, CursorPosition, Event, KeyboardLayouts, OutputConfigChanged, Overview, Reply, Request,
+    Response, Timestamp, WindowLayout, Workspace,
 };
 use smithay::desktop::layer_map_for_output;
 use smithay::input::pointer::{
@@ -340,6 +340,25 @@ async fn process(ctx: &ClientCtx, request: Request) -> Reply {
             let windows = &state.windows.windows;
             let window = windows.values().find(|win| win.is_focused).cloned();
             Response::FocusedWindow(window)
+        }
+        Request::GetCursorPos => {
+            let (tx, rx) = async_channel::bounded(1);
+            ctx.event_loop.insert_idle(move |state| {
+                let position = state.niri.seat.get_pointer().map(|pointer| {
+                    let location = pointer.current_location();
+                    CursorPosition {
+                        x: location.x,
+                        y: location.y,
+                    }
+                });
+                let _ = tx.send_blocking(position);
+            });
+            let position = rx
+                .recv()
+                .await
+                .map_err(|_| String::from("error getting cursor position"))?
+                .ok_or_else(|| String::from("no pointer available"))?;
+            Response::CursorPosition(position)
         }
         Request::PickWindow => {
             let (tx, rx) = async_channel::bounded(1);

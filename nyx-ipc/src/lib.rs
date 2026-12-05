@@ -81,6 +81,8 @@ pub enum Request {
     FocusedOutput,
     /// Request information about the focused window.
     FocusedWindow,
+    /// Request the cursor position in global logical coordinates.
+    GetCursorPos,
     /// Request picking a window and get its information.
     PickWindow,
     /// Request picking a color from the screen.
@@ -155,6 +157,8 @@ pub enum Response {
     FocusedOutput(Option<Output>),
     /// Information about the focused window.
     FocusedWindow(Option<Window>),
+    /// The cursor position in global logical coordinates.
+    CursorPosition(CursorPosition),
     /// Information about the picked window.
     PickedWindow(Option<Window>),
     /// Information about the picked color.
@@ -165,6 +169,16 @@ pub enum Response {
     OverviewState(Overview),
     /// Information about screencasts.
     Casts(Vec<Cast>),
+}
+
+/// Cursor position in the compositor-wide logical coordinate space.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq)]
+#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
+pub struct CursorPosition {
+    /// Global logical x coordinate.
+    pub x: f64,
+    /// Global logical y coordinate.
+    pub y: f64,
 }
 
 /// Overview information.
@@ -1974,6 +1988,18 @@ impl OutputAction {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cursor_position_ipc_uses_get_cursor_pos_and_global_xy() {
+        assert_eq!(
+            serde_json::to_string(&Request::GetCursorPos).unwrap(),
+            r#""GetCursorPos""#,
+        );
+        assert_eq!(
+            serde_json::to_string(&CursorPosition { x: 123.5, y: -20.0 }).unwrap(),
+            r#"{"x":123.5,"y":-20.0}"#,
+        );
+    }
 
     #[test]
     fn parse_size_change() {
