@@ -4505,6 +4505,31 @@ impl<W: LayoutElement> Layout<W> {
         }
     }
 
+    pub fn nyx_zoom_at_output_point(
+        &mut self,
+        output: &Output,
+        notches: f64,
+        pivot_within_output: (f64, f64),
+    ) {
+        if self.fullscreen_lock_for_output(output) {
+            return;
+        }
+        let ws_id = self
+            .workspace_under(
+                true,
+                output,
+                Point::from((pivot_within_output.0, pivot_within_output.1)),
+            )
+            .map(|ws| ws.id());
+        let Some(ws_id) = ws_id else {
+            return;
+        };
+        if let Some((_, ws)) = self.find_workspace_by_id_mut(ws_id) {
+            ws.canvas_mut()
+                .nyx_zoom_by_notches(notches, pivot_within_output);
+        }
+    }
+
     pub fn nyx_reset_zoom(&mut self) {
         if self.active_fullscreen_lock() {
             return;

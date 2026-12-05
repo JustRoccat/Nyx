@@ -16,6 +16,8 @@ pub struct Viewport {
     spring_y: CameraSpring,
     spring_zoom: CameraSpring,
 
+    zoom_anchor: Option<ZoomAnchor>,
+
     pub min_scale: f64,
     pub max_scale: f64,
 
@@ -32,6 +34,14 @@ pub struct Viewport {
 
     pub output_w: f64,
     pub output_h: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct ZoomAnchor {
+    world_x: f64,
+    world_y: f64,
+    pivot_x: f64,
+    pivot_y: f64,
 }
 
 impl Default for Viewport {
@@ -57,6 +67,7 @@ impl Default for Viewport {
             overview_restore_zoom: true,
             in_overview: false,
             saved_zoom: 1.0,
+            zoom_anchor: None,
             output_w: 1920.0,
             output_h: 1080.0,
         }
@@ -94,6 +105,7 @@ impl Viewport {
     pub fn set_output_size(&mut self, w: f64, h: f64) {
         self.output_w = w.max(1.0);
         self.output_h = h.max(1.0);
+        self.zoom_anchor = None;
     }
 
     pub fn set_spring_params(&mut self, params: SpringParams) {
@@ -126,6 +138,8 @@ impl Viewport {
         self.spring_x.set_target(self.target_x);
         self.spring_y.set_target(self.target_y);
         self.snap_if_close();
+
+        self.zoom_anchor = None;
 
         if self.in_overview {
             self.in_overview = false;
@@ -162,10 +176,10 @@ impl Viewport {
             return;
         }
 
-        let old_z = self.zoom.max(1e-6);
+        let old_z = self.target_zoom.max(1e-6);
         let (px, py) = pivot_screen;
-        let world_x = (px - self.output_w / 2.0) / old_z + self.cam_x;
-        let world_y = (py - self.output_h / 2.0) / old_z + self.cam_y;
+        let world_x = (px - self.output_w / 2.0) / old_z + self.target_x;
+        let world_y = (py - self.output_h / 2.0) / old_z + self.target_y;
         // New camera so that world point maps back to the same screen point.
         self.target_x = world_x - (px - self.output_w / 2.0) / new_zoom.max(1e-6);
         self.target_y = world_y - (py - self.output_h / 2.0) / new_zoom.max(1e-6);
@@ -173,6 +187,15 @@ impl Viewport {
         self.spring_x.set_target(self.target_x);
         self.spring_y.set_target(self.target_y);
         self.spring_zoom.set_target(self.target_zoom);
+        self.zoom_anchor = Some(ZoomAnchor {
+            world_x,
+            world_y,
+            pivot_x: px,
+            pivot_y: py,
+        });
+        if !self.smooth_camera {
+            self.snap_to_targets();
+        }
     }
 
     pub fn center_on(&mut self, wx: f64, wy: f64) {
@@ -180,6 +203,7 @@ impl Viewport {
         self.target_y = wy;
         self.spring_x.set_target(wx);
         self.spring_y.set_target(wy);
+        self.zoom_anchor = None;
     }
 
     pub fn target(&self) -> (f64, f64, f64) {
@@ -194,6 +218,7 @@ impl Viewport {
         self.spring_x.set_target(self.target_x);
         self.spring_y.set_target(self.target_y);
         self.spring_zoom.set_target(self.target_zoom);
+        self.zoom_anchor = None;
     }
 
     pub fn center_on_rect(&mut self, x: f64, y: f64, w: f64, h: f64) {
@@ -266,6 +291,16 @@ impl Viewport {
         self.cam_x = self.spring_x.value;
         self.cam_y = self.spring_y.value;
         self.zoom = self.spring_zoom.value;
+        if let Some(anchor) = self.zoom_anchor {
+            let z = self.zoom.max(1e-6);
+            self.cam_x = anchor.world_x - (anchor.pivot_x - self.output_w / 2.0) / z;
+            self.cam_y = anchor.world_y - (anchor.pivot_y - self.output_h / 2.0) / z;
+            self.spring_x.rebase_value(self.cam_x);
+            self.spring_y.rebase_value(self.cam_y);
+            if !self.spring_zoom.is_animating() {
+                self.zoom_anchor = None;
+            }
+        }
         ax || ay || az
     }
 
@@ -282,6 +317,7 @@ impl Viewport {
         self.cam_x = self.spring_x.value;
         self.cam_y = self.spring_y.value;
         self.zoom = self.spring_zoom.value;
+        self.zoom_anchor = None;
     }
 
     pub fn visible_origin(&self) -> (f64, f64) {
@@ -404,5 +440,85 @@ mod tests {
         assert!((vp.target().2 - vp.max_scale).abs() < 1e-9);
         vp.zoom_to(0.0);
         assert!((vp.target().2 - vp.min_scale).abs() < 1e-9);
+    }
+
+    #[test]
+    fn pivot_stays_pinned_during_animated_zoom() {
+        let mut vp = Viewport::default();
+        vp.output_w = 1000.0;
+        vp.output_h = 800.0;
+        vp.center_on(120.0, -80.0);
+        vp.snap_to_targets();
+
+        let pivot = (700.0, 300.0);
+        let (wx0, wy0) = vp.screen_to_canvas(pivot.0, pivot.1);
+        vp.zoom_by_notches(4.0, pivot);
+
+        for _ in 0..600 {
+            vp.advance(Duration::from_millis(16));
+            let (wx, wy) = vp.screen_to_canvas(pivot.0, pivot.1);
+            assert!(
+                (wx - wx0).abs() < 1e-9 && (wy - wy0).abs() < 1e-9,
+                "pivot drifted: ({wx}, {wy}) vs ({wx0}, {wy0})"
+            );
+            if !vp.is_animating() {
+                break;
+            }
+        }
+        assert!(!vp.is_animating());
+        let (wx, wy) = vp.screen_to_canvas(pivot.0, pivot.1);
+        assert!((wx - wx0).abs() < 1e-9 && (wy - wy0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn rapid_notches_compose_on_targets() {
+        let mut vp = Viewport::default();
+        vp.output_w = 1000.0;
+        vp.output_h = 800.0;
+        let pivot = (700.0, 300.0);
+        let (wx0, wy0) = vp.screen_to_canvas(pivot.0, pivot.1);
+
+        vp.zoom_by_notches(1.0, pivot);
+        for _ in 0..5 {
+            vp.advance(Duration::from_millis(16));
+        }
+        vp.zoom_by_notches(1.0, pivot);
+        for _ in 0..5 {
+            vp.advance(Duration::from_millis(16));
+        }
+        vp.zoom_by_notches(1.0, pivot);
+
+        let expected = (1.0 + vp.zoom_speed).powf(3.0);
+        assert!((vp.target().2 - expected).abs() < 1e-9);
+
+        for _ in 0..600 {
+            vp.advance(Duration::from_millis(16));
+            if !vp.is_animating() {
+                break;
+            }
+        }
+        vp.snap_to_targets();
+        let (wx, wy) = vp.screen_to_canvas(pivot.0, pivot.1);
+        assert!(
+            (wx - wx0).abs() < 1e-9 && (wy - wy0).abs() < 1e-9,
+            "pivot drifted after notch burst: ({wx}, {wy}) vs ({wx0}, {wy0})"
+        );
+    }
+
+    #[test]
+    fn pan_clears_zoom_anchor() {
+        let mut vp = Viewport::default();
+        vp.zoom_at_screen(2.0, (700.0, 300.0));
+        vp.pan_by(50.0, 0.0);
+        for _ in 0..600 {
+            vp.advance(Duration::from_millis(16));
+            if !vp.is_animating() {
+                break;
+            }
+        }
+        let (tx, ty, tz) = vp.target();
+        assert!((vp.cam_x - tx).abs() < 1e-2, "cam_x = {}", vp.cam_x);
+        assert!((vp.cam_y - ty).abs() < 1e-2, "cam_y = {}", vp.cam_y);
+        assert!((vp.zoom - tz).abs() < 1e-6);
     }
 }

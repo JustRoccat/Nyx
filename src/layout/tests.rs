@@ -271,6 +271,14 @@ fn test_options() -> Rc<Options> {
     Rc::new(Options::default())
 }
 
+fn test_space_with_options(options: Rc<Options>) -> (Clock, CanvasSpace<TestWindow>) {
+    let clock = Clock::with_time(Duration::ZERO);
+    let view_size = Size::from((1920., 1080.));
+    let working_area = Rectangle::from_size(Size::from((1920., 1080.)));
+    let space = CanvasSpace::new(view_size, working_area, 1., clock.clone(), options);
+    (clock, space)
+}
+
 fn test_space() -> (Clock, CanvasSpace<TestWindow>) {
     let clock = Clock::with_time(Duration::ZERO);
     let view_size = Size::from((1920., 1080.));
@@ -695,9 +703,6 @@ fn camera_springs_freeze_while_deferred() {
 
 #[test]
 fn zoom_pivot_uses_live_camera_mid_flight() {
-    // Zooming again mid-flight must pivot around what is currently displayed
-    // (live camera), not where the springs are heading (targets). Off-center
-    // pivot so the camera actually travels.
     let (mut clock, mut space) = test_space();
     space
         .canvas_viewport_mut()
@@ -716,6 +721,70 @@ fn zoom_pivot_uses_live_camera_mid_flight() {
         (before.0 - after.0).abs() < 1e-6 && (before.1 - after.1).abs() < 1e-6,
         "pivot point drifted mid-flight: {before:?} vs {after:?}"
     );
+    space.verify_invariants();
+}
+
+#[test]
+fn tiling_locks_camera_by_default() {
+    use crate::canvas::tiling::TilingKind;
+
+    let (_clock, mut space) = test_space();
+    add_at(&mut space, 1, 0., 0.);
+    space.set_tiling_kind(TilingKind::Grid);
+    assert!(space.is_tiling());
+    assert!(space.canvas_navigation_locked());
+
+    let before = space.canvas_viewport().target();
+    space.nyx_pan_by(100., 50.);
+    space.nyx_zoom_by_notches(1.0, (960., 540.));
+    space.nyx_reset_zoom();
+    space.nyx_zoom_to(2.0);
+    space.nyx_toggle_overview();
+    space.nyx_home();
+    assert_eq!(space.canvas_viewport().target(), before);
+
+    space.nyx_center_on_active();
+    space.verify_invariants();
+}
+
+#[test]
+fn tiling_without_camera_lock_leaves_camera_free() {
+    use crate::canvas::tiling::TilingKind;
+
+    let mut options = Options::default();
+    options.canvas.tiling.lock_camera = false;
+    let (_clock, mut space) = test_space_with_options(Rc::new(options));
+    add_at(&mut space, 1, 0., 0.);
+    add_at(&mut space, 2, 2000., 1500.);
+    space.set_tiling_kind(TilingKind::Grid);
+    assert!(space.is_tiling());
+    assert!(!space.canvas_navigation_locked());
+
+    let before = space.canvas_viewport().target();
+    space.nyx_pan_by(100., 50.);
+    let after_pan = space.canvas_viewport().target();
+    assert_eq!(
+        (after_pan.0 - before.0, after_pan.1 - before.1),
+        (100., 50.)
+    );
+    space.nyx_zoom_by_notches(1.0, (960., 540.));
+    assert!(space.canvas_viewport().target().2 > after_pan.2);
+
+    space.activate_window(&2);
+    space.canvas_viewport_mut().snap_to_targets();
+    let (tx, ty, _) = space.canvas_viewport().target();
+    let tile = space.tiles().find(|t| *t.window().id() == 2).unwrap();
+    let size = tile.tile_size();
+    let pos = space
+        .tiles_with_canvas_positions()
+        .find(|(t, _)| *t.window().id() == 2)
+        .map(|(_, pos)| pos)
+        .unwrap();
+    assert!((tx - (pos.x + size.w / 2.)).abs() < 1e-6);
+    assert!((ty - (pos.y + size.h / 2.)).abs() < 1e-6);
+
+    space.set_tiling_kind(TilingKind::Off);
+    assert!(!space.is_tiling());
     space.verify_invariants();
 }
 

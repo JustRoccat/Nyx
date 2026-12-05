@@ -704,6 +704,23 @@ mod tests {
     }
 
     #[test]
+    fn parse_tiling_lock_camera() {
+        let config = do_parse(
+            r#"canvas {
+                tiling {
+                    kind "grid"
+                    lock-camera false
+                }
+            }"#,
+        );
+        assert!(config.canvas.tiling.enabled);
+        assert!(!config.canvas.tiling.lock_camera);
+
+        let config = do_parse("");
+        assert!(config.canvas.tiling.lock_camera);
+    }
+
+    #[test]
     fn parse() {
         let parsed = do_parse(
             r##"
@@ -1480,7 +1497,7 @@ mod tests {
                 overview_scale: 0.4,
                 pan_step: 200.0,
                 spring: CanvasSpring {
-                    stiffness: 900.0,
+                    stiffness: 1000.0,
                     damping_ratio: 1.0,
                     mass: 1.0,
                 },
@@ -1489,6 +1506,7 @@ mod tests {
                     kind: Off,
                     gap: 16.0,
                     master_ratio: 0.6,
+                    lock_camera: true,
                 },
                 default_scale: 1.0,
                 keyboard_zoom_step: 1.0,

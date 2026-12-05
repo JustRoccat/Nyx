@@ -14,7 +14,7 @@ pub struct SpringParams {
 impl Default for SpringParams {
     fn default() -> Self {
         Self {
-            stiffness: 900.0,
+            stiffness: 1000.0,
             damping_ratio: 1.0,
             mass: 1.0,
             epsilon: 0.001,
@@ -78,6 +78,16 @@ impl CameraSpring {
     pub fn set_params(&mut self, params: SpringParams) {
         self.params = params;
         self.start_value = self.value;
+        self.start_velocity = self.instant_velocity();
+        self.elapsed = Duration::ZERO;
+    }
+
+    pub fn rebase_value(&mut self, value: f64) {
+        if value == self.value {
+            return;
+        }
+        self.value = value;
+        self.start_value = value;
         self.start_velocity = self.instant_velocity();
         self.elapsed = Duration::ZERO;
     }

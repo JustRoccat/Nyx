@@ -130,6 +130,68 @@ fn contents_under_origin_is_stable_on_second_output_across_zoom() {
     assert_eq!(o1, tile_pos + Point::from((out2_x, 0.)));
 }
 
+#[test]
+fn zoom_targets_workspace_on_pointer_output() {
+    let mut f = Fixture::new();
+    f.add_output(1, (1920, 1080));
+    f.add_output(2, (1920, 1080));
+    let out2_x = 1920.;
+
+    let out1 = f.niri_output(1);
+    let out2 = f.niri_output(2);
+
+    f.niri_focus_output(1);
+
+    let (wx0, wy0) = {
+        let niri = f.niri();
+        let mon = niri.layout.monitor_for_output(&out2).unwrap();
+        mon.active_workspace_ref()
+            .canvas_viewport()
+            .screen_to_canvas(960., 540.)
+    };
+
+    let global = Point::from((out2_x + 960., 540.));
+    let (_, local) = f.niri().output_under(global).unwrap();
+    assert_eq!(local, Point::from((960., 540.)));
+    f.niri()
+        .layout
+        .nyx_zoom_at_output_point(&out2, -4., (local.x, local.y));
+    f.niri_complete_animations();
+
+    let (zoom1, zoom2) = {
+        let niri = f.niri();
+        let z1 = niri
+            .layout
+            .monitor_for_output(&out1)
+            .unwrap()
+            .active_workspace_ref()
+            .canvas_viewport()
+            .zoom;
+        let z2 = niri
+            .layout
+            .monitor_for_output(&out2)
+            .unwrap()
+            .active_workspace_ref()
+            .canvas_viewport()
+            .zoom;
+        (z1, z2)
+    };
+    assert!((zoom1 - 1.).abs() < 1e-9, "output 1 must not zoom: {zoom1}");
+    assert!((zoom2 - 1.).abs() > 0.05, "output 2 did not zoom: {zoom2}");
+
+    let (wx1, wy1) = {
+        let niri = f.niri();
+        let mon = niri.layout.monitor_for_output(&out2).unwrap();
+        mon.active_workspace_ref()
+            .canvas_viewport()
+            .screen_to_canvas(960., 540.)
+    };
+    assert!(
+        (wx0 - wx1).abs() < 1e-9 && (wy0 - wy1).abs() < 1e-9,
+        "pivot drifted on second output: ({wx0}, {wy0}) vs ({wx1}, {wy1})"
+    );
+}
+
 /// Press/release coherence through a virtual pointer.
 ///
 /// Clicking must not move the camera while buttons are held: press, motion

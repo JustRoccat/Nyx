@@ -700,6 +700,44 @@ impl State {
         }
     }
 
+    fn nyx_zoom_at_cursor(&mut self, notches: f64) {
+        let ptr = self.niri.seat.get_pointer().unwrap().current_location();
+
+        if let Some((output, pos_within_output)) = self.niri.output_under(ptr) {
+            let output = output.clone();
+            self.niri.layout.nyx_zoom_at_output_point(
+                &output,
+                notches,
+                (pos_within_output.x, pos_within_output.y),
+            );
+            self.niri.queue_redraw_all();
+            return;
+        }
+
+        // No output under the cursor (shouldn't normally happen): fall back
+        // to the active workspace with the pointer mapped into the active
+        // output's local space.
+        let pivot = self
+            .niri
+            .layout
+            .active_output()
+            .cloned()
+            .and_then(|output| {
+                self.niri
+                    .global_space
+                    .output_geometry(&output)
+                    .map(|geo| {
+                        (
+                            ptr.x - f64::from(geo.loc.x),
+                            ptr.y - f64::from(geo.loc.y),
+                        )
+                    })
+            })
+            .unwrap_or((ptr.x, ptr.y));
+        self.niri.layout.nyx_zoom_by_notches(notches, pivot);
+        self.niri.queue_redraw_all();
+    }
+
     pub fn do_action(&mut self, action: Action, allow_when_locked: bool) {
         if self.niri.is_locked() && !(allow_when_locked || allowed_when_locked(&action)) {
             return;
@@ -2047,14 +2085,10 @@ impl State {
             }
             // Nyx infinite-canvas actions.
             Action::ZoomIn => {
-                let ptr = self.niri.seat.get_pointer().unwrap().current_location();
-                self.niri.layout.nyx_zoom_by_notches(1.0, (ptr.x, ptr.y));
-                self.niri.queue_redraw_all();
+                self.nyx_zoom_at_cursor(1.0);
             }
             Action::ZoomOut => {
-                let ptr = self.niri.seat.get_pointer().unwrap().current_location();
-                self.niri.layout.nyx_zoom_by_notches(-1.0, (ptr.x, ptr.y));
-                self.niri.queue_redraw_all();
+                self.nyx_zoom_at_cursor(-1.0);
             }
             Action::ResetZoom => {
                 self.niri.layout.nyx_reset_zoom();

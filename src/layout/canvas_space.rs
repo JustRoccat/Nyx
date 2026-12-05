@@ -964,10 +964,7 @@ impl<W: LayoutElement> CanvasSpace<W> {
             return;
         }
 
-        // While tiling is on the whole layout already fills the screen: chasing
-        // individual windows would drag the tiled cluster out of view, so put the
-        // camera back over the tiling region instead.
-        if self.canvas_tiling.is_on() && self.idx_of(window).is_some() {
+        if self.tiling_locks_camera() && self.idx_of(window).is_some() {
             self.center_on_tiling_region();
             return;
         }
@@ -1429,10 +1426,7 @@ impl<W: LayoutElement> CanvasSpace<W> {
             let area = self.working_area.size;
             self.tiles[idx].request_maximized(area, true, None);
 
-            // Same as fullscreen: bring the camera onto the window at 1:1 so
-            // the maximized tile actually fills the monitor. While tiling is on
-            // the camera stays pinned to the tiling region instead.
-            if !self.canvas_tiling.is_on() {
+            if !self.tiling_locks_camera() {
                 let tile = &self.tiles[idx];
                 let size = tile.tile_expected_or_current_size();
                 let pos = self.data[idx].pos;
@@ -1454,7 +1448,9 @@ impl<W: LayoutElement> CanvasSpace<W> {
         // Same as fullscreen: maximized windows step out of the tiling layout.
         if self.canvas_tiling.is_on() {
             self.retile();
-            self.center_on_tiling_region();
+            if self.tiling_locks_camera() {
+                self.center_on_tiling_region();
+            }
         }
 
         true
@@ -2234,15 +2230,12 @@ impl<W: LayoutElement> CanvasSpace<W> {
         Point::from((cx, cy))
     }
 
-    /// Canvas navigation lock.
-    ///
-    /// While dynamic tiling is on, the layout is pinned to the tiling region and
-    /// sized to fill the screen exactly. Panning, zooming or jumping home would
-    /// just slide that region out from under the camera, so all free-canvas
-    /// navigation is blocked until tiling is switched off again. Exclusive
-    /// fullscreen locks navigation for the same reason.
     pub fn canvas_navigation_locked(&self) -> bool {
-        self.canvas_tiling.is_on() || self.fullscreen_lock()
+        self.tiling_locks_camera() || self.fullscreen_lock()
+    }
+
+    fn tiling_locks_camera(&self) -> bool {
+        self.canvas_tiling.is_on() && self.options.canvas.tiling.lock_camera
     }
 
     /// Key panning: move camera by canvas-space `(dx, dy)`.

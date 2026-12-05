@@ -317,7 +317,7 @@ canvas {
 
     // Camera spring physics (stiffness / damping / mass).
     spring {
-        stiffness 900
+        stiffness 1000
         damping 1.0
         mass 1.0
     }

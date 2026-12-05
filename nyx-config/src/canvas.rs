@@ -129,7 +129,7 @@ pub struct CanvasSpring {
 impl Default for CanvasSpring {
     fn default() -> Self {
         Self {
-            stiffness: 900.0,
+            stiffness: 1000.0,
             damping_ratio: 1.0,
             mass: 1.0,
         }
@@ -179,6 +179,7 @@ pub struct CanvasTiling {
     pub kind: CanvasTilingKind,
     pub gap: f64,
     pub master_ratio: f64,
+    pub lock_camera: bool,
 }
 
 impl Default for CanvasTiling {
@@ -188,6 +189,7 @@ impl Default for CanvasTiling {
             kind: CanvasTilingKind::Off,
             gap: 16.0,
             master_ratio: 0.6,
+            lock_camera: true,
         }
     }
 }
@@ -202,6 +204,8 @@ pub struct CanvasTilingPart {
     pub gap: Option<FloatOrInt<0, 100000>>,
     #[knuffel(child, unwrap(argument))]
     pub master_ratio: Option<FloatOrInt<0, 100000>>,
+    #[knuffel(child, unwrap(argument))]
+    pub lock_camera: Option<bool>,
 }
 
 impl MergeWith<CanvasTilingPart> for CanvasTiling {
@@ -237,6 +241,9 @@ impl MergeWith<CanvasTilingPart> for CanvasTiling {
         }
         if let Some(r) = &part.master_ratio {
             self.master_ratio = r.0.clamp(0.2, 0.8);
+        }
+        if let Some(lock) = part.lock_camera {
+            self.lock_camera = lock;
         }
     }
 }
